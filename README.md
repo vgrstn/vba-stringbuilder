@@ -10,7 +10,7 @@ StringBuilder Class for efficient string building — appends into a pre-allocat
 ## 📦 Features
 
 - **O(1) amortised append** — writes directly into the buffer with `Mid$`; no allocation per call as long as the buffer is large enough
-- **Exponential buffer growth** — doubles from 1 024 characters up to 2^30; total reallocations for n characters: O(log n)
+- **Exponential buffer growth** — doubles from 1024 characters up to 2^30; total reallocations for n characters: O(log n)
 - **Multi-argument `Append`** — `ParamArray` accepts any number of arguments in one call; non-string values are coerced automatically
 - **Non-destructive peek** — `Peek` returns the current content without clearing the count
 - **Destructive flush** — `Flush` returns the content and resets the count to zero without shrinking the buffer
