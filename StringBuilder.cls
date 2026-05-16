@@ -1,0 +1,217 @@
+'@IgnoreModule AssignedByValParameter, UseMeaningfulName, ProcedureNotUsed
+'@Folder("Class")
+'@ModuleDescription("StringBuilder class.")
+
+'------------------------------------------------------------------------------
+' MIT License
+'
+' Copyright (c) 2025 Vincent van Geerestein
+'
+' Permission is hereby granted, free of charge, to any person obtaining a copy
+' of this software and associated documentation files (the "Software"), to deal
+' in the Software without restriction, including without limitation the rights
+' to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+' copies of the Software, and to permit persons to whom the Software is
+' furnished to do so, subject to the following conditions:
+'
+' The above copyright notice and this permission notice shall be included in all
+' copies or substantial portions of the Software.
+'
+' THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+' IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+' FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+' AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+' LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+' OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+' SOFTWARE.
+'------------------------------------------------------------------------------
+
+Option Explicit
+
+''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+' Comments
+''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+
+' Author: Vincent van Geerestein
+' E-mail: vincent@vangeerestein.com
+' Description: StringBuilder class
+' Add-in: RubberDuck (https://rubberduckvba.com/)
+' Version: 2022.11.12
+'
+' For comparison see the StringBuilder class in .NET.
+'
+' Instead of appending a string to another string by using the VB & operator,
+' the string is copied at the append position of a string buffer in a container.
+' This methodology avoids performance degradation due to the excessive string
+' memory allocations.
+'
+' Methods
+' object.Append     Appends the arguments to the string in the object
+' object.Clear      Clears the object by initialization
+' object.Flush      Flushes the string from the object
+' object.Peek       Peeks the current string in the object
+' object.Shorten    Shortens the string in the object by a number of characters
+'
+' Properties
+' object.Count      Returns the length of the string in the object
+' object.Mid        Equivalent to the VBA.Mid$ function and the Mid$ statement.
+'
+' The size of the container grows exponentially from 2^10-1 to 2^30-1 doubling
+' its size at each step until it will fit the newly appended string(s).
+'
+' Typical usage of a StringBuilder object if the object name is not required:
+'
+' With New StringBuilder
+'   .Append ...
+'   .Append ...
+'   ...
+'   Dim Build As String
+'   Build = .Flush
+' End with
+
+''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+' Private declarations
+''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+
+' Selected VB errors.
+Private Enum VBERROR
+    vbErrorInvalidProcedureCall = 5
+End Enum
+
+' Wrapper for private data.
+Private Type TPRIVATE
+    Container As String
+    Count As Long
+End Type
+Private this As TPRIVATE
+
+
+''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+' Class methods
+''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+
+Private Sub Class_Initialize()
+
+    Const InitialLength As Long = 1024
+    this.Container = Space$(InitialLength)
+    this.Count = 0
+
+End Sub
+
+
+''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+' Public methods
+''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+
+'@Description "Appends the arguments to the string in the object."
+Public Sub Append(ParamArray args() As Variant)
+
+    Dim i As Long
+    For i = 0 To UBound(args)
+        ' Automatically convert the next argument to a string.
+        Dim Arg As String: Arg = args(i)
+
+        ' Check the container size and extend it if necessary.
+        If Len(this.Container) < (this.Count + Len(Arg)) Then
+            ExtendContainer this.Count + Len(Arg)
+        End If
+
+        ' Copy the argument to the append position of the container.
+        Mid$(this.Container, this.Count + 1) = Arg
+        this.Count = this.Count + Len(Arg)
+    Next
+
+End Sub
+
+
+'@Description "Returns the length of the string in the object."
+Public Property Get Count() As Long
+
+    Count = this.Count
+
+End Property
+
+
+'@Description "Flushes the string from the object."
+Public Function Flush() As String
+
+    Flush = Left$(this.Container, this.Count)
+    this.Count = 0
+
+End Function
+
+
+'@Description "Peeks the string in the object."
+Public Function Peek() As String
+
+    Peek = Left$(this.Container, this.Count)
+
+End Function
+
+
+'@Description "Clears the object."
+Public Sub Clear()
+
+    Class_Initialize
+
+End Sub
+
+
+'@Description "Shortens the string in the object by an amount of characters."
+Public Sub Shorten(Optional ByVal cut As Long = 1)
+
+    If cut < this.Count Then
+        this.Count = this.Count - cut
+    Else
+        this.Count = 0
+    End If
+
+End Sub
+
+
+'@Description "Equivalent to VBA.Mid$ function and Mid$ statement for strings."
+Public Property Get Mid(ByVal Start As Long, Optional ByVal Length As Variant) As String
+
+    If Start > this.Count Then
+        Exit Property
+    ElseIf VBA.IsMissing(Length) Then
+        Length = this.Count - Start + 1
+    ElseIf Length > this.Count - Start + 1 Then
+        Length = this.Count - Start + 1
+    End If
+
+    Mid = VBA.Mid$(this.Container, Start, Length)
+
+End Property
+Public Property Let Mid(ByVal Start As Long, Optional ByVal Length As Variant, ByVal RHS As String)
+
+    If Start > this.Count Then
+        Err.Raise vbErrorInvalidProcedureCall
+    ElseIf VBA.IsMissing(Length) Then
+        Length = Len(RHS)
+    ElseIf Length > this.Count - Start + 1 Then
+        Length = this.Count - Start + 1
+    End If
+
+    Mid$(this.Container, Start, Length) = RHS
+
+End Property
+
+
+''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+' Private methods
+''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+
+'@Description "Extends the container for building the string."
+Private Sub ExtendContainer(ByVal TargetLength As Long)
+' The size of the container is growing exponentially by a constant factor.
+
+    Const GrowthFactor As Double = 2
+    Dim Length As Long: Length = Len(this.Container)
+    Do
+        Length = GrowthFactor * Length
+    Loop Until Length >= TargetLength
+
+    this.Container = this.Container & VBA.Space$(Length - Len(this.Container))
+
+End Sub
