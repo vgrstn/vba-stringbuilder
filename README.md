@@ -3,7 +3,7 @@
 ![Platform](https://img.shields.io/badge/Platform-VBA%20(Excel%2C%20Access%2C%20Word%2C%20Outlook%2C%20PowerPoint)-blue)
 ![Rubberduck](https://img.shields.io/badge/Rubberduck-Ready-orange)
 
-VBA class module for efficient string building — appends into a pre-allocated buffer via the `Mid$` statement rather than the `&` operator, avoiding the O(n²) cost of repeated string concatenation.
+StringBuilder Calass for efficient string building — appends into a pre-allocated buffer via the `Mid$` statement rather than the `&` operator, avoiding the O(n²) cost of repeated string concatenation.
 
 ---
 
