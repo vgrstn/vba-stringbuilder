@@ -43,7 +43,7 @@ Option Explicit
 ' E-mail: vincent@vangeerestein.com
 ' Description: StringBuilder class
 ' Add-in: RubberDuck (https://rubberduckvba.com/)
-' Version: 2022.11.12
+' Version: 2026.11.09
 '
 ' For comparison see the StringBuilder class in .NET.
 '
@@ -53,7 +53,8 @@ Option Explicit
 ' memory allocations.
 '
 ' Methods
-' object.Append     Appends the arguments to the string in the object
+' object.Append     Appends a value, converted to a string, to the string
+' object.AppendAll  Appends any number of values, converted to strings
 ' object.Clear      Clears the object by initialization
 ' object.Flush      Flushes the string from the object
 ' object.Peek       Peeks the current string in the object
@@ -63,8 +64,42 @@ Option Explicit
 ' object.Count      Returns the length of the string in the object
 ' object.Mid        Equivalent to the VBA.Mid$ function and the Mid$ statement.
 '
-' The size of the container grows exponentially from 2^10-1 to 2^30-1 doubling
-' its size at each step until it will fit the newly appended string(s).
+' The container starts with 1024 characters and doubles its size until it fits
+' the newly appended string(s). A Long can't hold 2^31, so the container stops
+' at 2^30 characters: beyond that Append raises error 6 (Overflow).
+'
+' Append takes one value as a Variant by reference, so a String variable is
+' passed without a copy (a ByVal String parameter would copy it, which is slow).
+' AppendAll takes any number of values in a ParamArray, which costs about twice
+' as much per call. Both convert every value to a String as VBA does: a number
+' or date by the regional settings, Null raises error 94, an object without a
+' default member that returns a value raises error 450, and an array error 13.
+' Empty strings are skipped.
+'
+' Mid works exactly like the VBA.Mid$ function and the Mid$ statement on the
+' string in the object: Mid(start) and Mid(start, length) return a part of it,
+' and Mid(start [, length]) = text replaces characters without changing the
+' length of the string. Shorten with a negative number raises error 5.
+'
+' Timings (µs per piece) for building a string from n pieces of 10 characters,
+' see BenchmarkStringBuilder
+' n                                    100     1,000    10,000   100,000
+' Append                              0.14      0.15      0.15      0.15
+' AppendAll (one piece per call)      0.30      0.32      0.33      0.32
+' AppendAll (five per call)           0.15      0.16      0.15      0.16
+' Concatenation with &                0.05      0.14      1.85         -
+' VBA.Join of a new String array      0.07      0.07      0.07      0.09
+' VBA.Join, array grows               0.09      0.08      0.08      0.11
+'
+' Append and AppendAll take the same time per piece at any length of the
+' string, whereas & copies the whole string built so far for every piece: from
+' about 1,000 pieces of 10 characters StringBuilder is faster than &, and its
+' advantage grows with the length (& with 100,000 pieces would take minutes).
+' Most of the time is the call itself: Append is about twice as fast as
+' AppendAll with one piece, and AppendAll with five pieces per call is as fast
+' as Append per piece. A String array with VBA.Join is about twice as fast as
+' Append for short pieces; most of its time is assigning the pieces to the
+' array, not the Join. For pieces of 1,000 characters Append is faster.
 '
 ' Typical usage of a StringBuilder object if the object name is not required:
 '
@@ -74,7 +109,7 @@ Option Explicit
 '   ...
 '   Dim Build As String
 '   Build = .Flush
-' End with
+' End With
 
 ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
 ' Private declarations
@@ -86,11 +121,11 @@ Private Enum VBERROR
 End Enum
 
 ' Wrapper for private data.
-Private Type TPRIVATE
+Private Type TPrivate
     Container As String
     Count As Long
 End Type
-Private this As TPRIVATE
+Private this As TPrivate
 
 
 ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
@@ -110,22 +145,48 @@ End Sub
 ' Public methods
 ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
 
-Public Sub Append(ParamArray args() As Variant)
-Attribute Append.VB_Description = "Appends the arguments to the string in the object."
+Public Sub Append(ByRef value As Variant)
+Attribute Append.VB_Description = "Appends a value, converted to a string, to the string in the object."
+' ByRef on purpose: a String variable is then passed without a copy.
+
+    ' Len and Mid$ convert the value to a string automatically.
+    Dim ValueLength As Long: ValueLength = Len(value)
+
+    ' Skip an empty string: Mid$ can't start beyond a full container.
+    If ValueLength > 0 Then
+        ' Check the container size and extend it if necessary.
+        If Len(this.Container) < (this.Count + ValueLength) Then
+            ExtendContainer this.Count + ValueLength
+        End If
+
+        ' Copy the string to the append position of the container.
+        Mid$(this.Container, this.Count + 1) = value
+        this.Count = this.Count + ValueLength
+    End If
+
+End Sub
+
+
+Public Sub AppendAll(ParamArray args() As Variant)
+Attribute AppendAll.VB_Description = "Appends the arguments, converted to strings, to the string in the object."
 
     Dim i As Long
     For i = 0 To UBound(args)
-        ' Automatically convert the next argument to a string.
-        Dim Arg As String: Arg = args(i)
+        ' Len and Mid$ convert the argument to a string automatically; copying it
+        ' to a String variable first would take three times as long.
+        Dim ArgLength As Long: ArgLength = Len(args(i))
 
-        ' Check the container size and extend it if necessary.
-        If Len(this.Container) < (this.Count + Len(Arg)) Then
-            ExtendContainer this.Count + Len(Arg)
+        ' Skip an empty argument: Mid$ can't start beyond a full container.
+        If ArgLength > 0 Then
+            ' Check the container size and extend it if necessary.
+            If Len(this.Container) < (this.Count + ArgLength) Then
+                ExtendContainer this.Count + ArgLength
+            End If
+
+            ' Copy the argument to the append position of the container.
+            Mid$(this.Container, this.Count + 1) = args(i)
+            this.Count = this.Count + ArgLength
         End If
-
-        ' Copy the argument to the append position of the container.
-        Mid$(this.Container, this.Count + 1) = Arg
-        this.Count = this.Count + Len(Arg)
     Next
 
 End Sub
@@ -167,6 +228,10 @@ End Sub
 Public Sub Shorten(Optional ByVal cut As Long = 1)
 Attribute Shorten.VB_Description = "Shortens the string in the object by an amount of characters."
 
+    ' A negative number would lengthen the string with characters of the
+    ' container that are not part of it.
+    If cut < 0 Then Err.Raise vbErrorInvalidProcedureCall
+
     If cut < this.Count Then
         this.Count = this.Count - cut
     Else
@@ -179,15 +244,20 @@ End Sub
 Public Property Get Mid(ByVal Start As Long, Optional ByVal Length As Variant) As String
 Attribute Mid.VB_Description = "Equivalent to VBA.Mid$ function and Mid$ statement for strings."
 
-    If Start > this.Count Then
-        Exit Property
-    ElseIf VBA.IsMissing(Length) Then
-        Length = this.Count - Start + 1
-    ElseIf Length > this.Count - Start + 1 Then
-        Length = this.Count - Start + 1
-    End If
+     ' A negative length is invalid, also beyond the end of the string.
+     If Not VBA.IsMissing(Length) Then
+         If Length < 0 Then Err.Raise vbErrorInvalidProcedureCall
+     End If
 
-    Mid = VBA.Mid$(this.Container, Start, Length)
+     If Start > this.Count Then
+         Exit Property
+     ElseIf VBA.IsMissing(Length) Then
+         Length = this.Count - Start + 1
+     ElseIf Length > this.Count - Start + 1 Then
+         Length = this.Count - Start + 1
+     End If
+
+     Mid = VBA.Mid$(this.Container, Start, Length)
 
 End Property
 Public Property Let Mid(ByVal Start As Long, Optional ByVal Length As Variant, ByVal RHS As String)
