@@ -85,6 +85,7 @@ Option Explicit
 '
 ' Timings (µs per piece) for building a string from n pieces of 10 characters,
 ' see BenchmarkStringBuilder
+'
 ' n                                    100     1,000    10,000   100,000
 ' Append                              0.14      0.15      0.15      0.15
 ' AppendAll (one piece per call)      0.30      0.32      0.33      0.32
@@ -103,7 +104,7 @@ Option Explicit
 ' Append for short pieces; most of its time is assigning the pieces to the
 ' array, not the Join. For pieces of 1,000 characters Append is faster.
 '
-' Typical usage of a StringBuilder object if the object name is not required:
+' Typical usage of a StringBuilder object when the object name is not required:
 '
 ' With New StringBuilder
 '   .Append ...
@@ -172,6 +173,7 @@ End Sub
 
 '@Description "Appends the arguments, converted to strings, to the string in the object."
 Public Sub AppendAll(ParamArray args() As Variant)
+' All arguments are ByRef by definition of a ParamArray.
 
     Dim i As Long
     For i = 0 To UBound(args)
